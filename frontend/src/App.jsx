@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route,useParams } from "react-router-dom";
 
 import Homepage from "./pages/Homepage";
 import Privacy from "./pages/Privacy";
