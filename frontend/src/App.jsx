@@ -11,6 +11,20 @@ import ChangePassword from "./pages/ChangePassword"
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import Blog from "./pages/Blog";
+
+const BACKEND_BASE = (import.meta.env.VITE_API_URL || "https://shortex-9k4h.vercel.app").replace(/\/+$/, "");
+
+function ShortCodeRedirect() {
+    const { shortCode } = useParams();
+
+    useEffect(() => {
+        if (!shortCode) return;
+        window.location.replace(`${BACKEND_BASE}/${encodeURIComponent(shortCode)}`);
+    }, [shortCode]);
+
+    return null;
+}
+
 const App = () => {
     return (
         <BrowserRouter>
@@ -31,7 +45,7 @@ const App = () => {
                <Route path="/forgot-password" element={<ForgotPassword />} />
                <Route path="/reset-password/:token" element={<ResetPassword />} />
                <Route path="/blog" element={<Blog />} />
-               
+               <Route path="/:shortCode" element={<ShortCodeRedirect />} />
                 <Route
                     path="/dashboard"
                     element={

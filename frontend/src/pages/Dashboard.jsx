@@ -42,6 +42,7 @@ const Dashboard = () => {
     const [analyticsRange, setAnalyticsRange] = useState("7d");
     const [qrLink, setQrLink] = useState(null); // stores { shortUrl, shortCode }
     const navigate = useNavigate()
+    const DISPLAY_BASE_URL = "https://shortex.vercel.app";
     //getprofile
     useEffect(() => {
 
