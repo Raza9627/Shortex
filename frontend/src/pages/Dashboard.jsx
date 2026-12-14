@@ -3,7 +3,8 @@ import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
-
+import { QRCodeSVG } from "qrcode.react";
+import { QrCode, X } from "lucide-react";
 import {
     Link2,
     LogOut,
@@ -20,7 +21,7 @@ import {
     Search,
     Settings,
     Trash2,
-    Pencil,KeyRound,
+    Pencil, KeyRound,
     ChevronDown
 } from "lucide-react";
 const Dashboard = () => {
@@ -37,7 +38,10 @@ const Dashboard = () => {
     const API_URL = import.meta.env.VITE_API_URL;
     const [search, setSearch] = useState("");
     const [profileMenu, setProfileMenu] = useState(false);
-    const navigate=useNavigate()
+    const [customCode, setCustomCode] = useState("");
+    const [analyticsRange, setAnalyticsRange] = useState("7d");
+    const [qrLink, setQrLink] = useState(null); // stores { shortUrl, shortCode }
+    const navigate = useNavigate()
     //getprofile
     useEffect(() => {
 
@@ -71,7 +75,57 @@ const Dashboard = () => {
         getProfile();
 
     }, []);
+    useEffect(() => {
+        const refreshStats = async () => {
+            const token = localStorage.getItem("token");
+            if (!token) return;
 
+            const headers = { Authorization: `Bearer ${token}` };
+
+            try {
+                const [analyticsRes, detailsRes, weeklyRes] = await Promise.all([
+                    axios.get(`${import.meta.env.VITE_API_URL}/api/urls/analytics`, { headers }),
+                    axios.get(`${import.meta.env.VITE_API_URL}/api/urls/analytics/details`, { headers }),
+                    axios.get(
+                        `${import.meta.env.VITE_API_URL}/api/urls/analytics/weekly?range=${analyticsRange}`,
+                        { headers }
+                    )
+                ]);
+
+                setanalytics(analyticsRes.data);
+                setDetails(detailsRes.data);
+                setWeeklyAnalytics(weeklyRes.data.days);
+            } catch (error) {
+                console.log(
+                    "Error refreshing stats:",
+                    error.response?.data?.message || error.message
+                );
+            }
+        };
+
+        refreshStats();
+
+        const intervalId = setInterval(() => {
+            if (document.visibilityState === "visible") {
+                refreshStats();
+            }
+        }, 10000);
+
+        const handleFocusOrVisibility = () => {
+            if (document.visibilityState === "visible") {
+                refreshStats();
+            }
+        };
+
+        document.addEventListener("visibilitychange", handleFocusOrVisibility);
+        window.addEventListener("focus", handleFocusOrVisibility);
+
+        return () => {
+            clearInterval(intervalId);
+            document.removeEventListener("visibilitychange", handleFocusOrVisibility);
+            window.removeEventListener("focus", handleFocusOrVisibility);
+        };
+    }, [analyticsRange]);
     //fetch analytics
     useEffect(() => {
         const getAnalytics = async () => {
@@ -180,7 +234,8 @@ const Dashboard = () => {
             const response = await axios.post(
                 `${import.meta.env.VITE_API_URL}/api/urls`,
                 {
-                    originalUrl: url.trim()
+                    originalUrl: url.trim(),
+                    ...(customCode.trim() ? { customCode: customCode.trim() } : {})
                 },
                 {
                     headers: {
@@ -196,7 +251,7 @@ const Dashboard = () => {
             setShortenedUrl(response.data.shortUrl);
 
             setUrl("");
-
+            setCustomCode("");
             // Refresh analytics
             const analyticsResponse = await axios.get(
                 `${import.meta.env.VITE_API_URL}/api/urls/analytics`,
@@ -219,15 +274,12 @@ const Dashboard = () => {
     };
     //fetch weekly anaytics
     useEffect(() => {
-
         const getWeeklyAnalytics = async () => {
-
             const token = localStorage.getItem("token");
 
             try {
-
                 const response = await axios.get(
-                    `${import.meta.env.VITE_API_URL}/api/urls/analytics/weekly`,
+                    `${import.meta.env.VITE_API_URL}/api/urls/analytics/weekly?range=${analyticsRange}`,
                     {
                         headers: {
                             Authorization: `Bearer ${token}`
@@ -236,22 +288,17 @@ const Dashboard = () => {
                 );
 
                 console.log("Weekly Analytics:", response.data);
-
                 setWeeklyAnalytics(response.data.days);
-
             } catch (error) {
-
                 console.log(
                     "Error:",
                     error.response?.data?.message || error.message
                 );
-
             }
         };
 
         getWeeklyAnalytics();
-
-    }, []);
+    }, [analyticsRange]);
     //enable disable
     const handleToggleStatus = async (id, isActive) => {
         const token = localStorage.getItem("token");
@@ -297,7 +344,7 @@ const Dashboard = () => {
             setanalytics(analyticsResponse.data);
 
         } catch (error) {
-           
+
 
             toast.error(
                 error.response?.data?.message ||
@@ -312,7 +359,7 @@ const Dashboard = () => {
 
         try {
             await axios.delete(
-               `${import.meta.env.VITE_API_URL}/api/urls/${id}`,
+                `${import.meta.env.VITE_API_URL}/api/urls/${id}`,
                 {
                     headers: {
                         Authorization: `Bearer ${token}`
@@ -329,7 +376,7 @@ const Dashboard = () => {
 
             // Refresh analytics
             const analyticsResponse = await axios.get(
-               `${import.meta.env.VITE_API_URL}/api/urls/analytics`,
+                `${import.meta.env.VITE_API_URL}/api/urls/analytics`,
                 {
                     headers: {
                         Authorization: `Bearer ${token}`
@@ -349,47 +396,47 @@ const Dashboard = () => {
 
     //handle Delete
     const handleUpdateProfile = async () => {
-    if (!name.trim()) {
-        toast.error("Name cannot be empty");
-        return;
-    }
+        if (!name.trim()) {
+            toast.error("Name cannot be empty");
+            return;
+        }
 
-    const token = localStorage.getItem("token");
+        const token = localStorage.getItem("token");
 
-    try {
-        setIsUpdating(true);
+        try {
+            setIsUpdating(true);
 
-        const response = await axios.patch(
-            `${import.meta.env.VITE_API_URL}/api/auth/profile`,
-            {
-                Name: name.trim()
-            },
-            {
-                headers: {
-                    Authorization: `Bearer ${token}`
+            const response = await axios.patch(
+                `${import.meta.env.VITE_API_URL}/api/auth/profile`,
+                {
+                    Name: name.trim()
+                },
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    }
                 }
-            }
-        );
+            );
 
-        toast.success(response.data.message);
+            toast.success(response.data.message);
 
-        // Update navbar immediately
-        setProfile(prev => ({
-            ...prev,
-            Name: name.trim()
-        }));
+            // Update navbar immediately
+            setProfile(prev => ({
+                ...prev,
+                Name: name.trim()
+            }));
 
-        setEditName(false);
+            setEditName(false);
 
-    } catch (error) {
-        toast.error(
-            error.response?.data?.message ||
-            "Failed to update profile"
-        );
-    } finally {
-        setIsUpdating(false);
-    }
-};
+        } catch (error) {
+            toast.error(
+                error.response?.data?.message ||
+                "Failed to update profile"
+            );
+        } finally {
+            setIsUpdating(false);
+        }
+    };
     //handle Logout
     const handleLogout = () => {
         localStorage.removeItem("token");
@@ -443,24 +490,24 @@ const Dashboard = () => {
                             </div>
 
 
-                      
-{/* Right side */}
 
-<div className="flex items-center gap-2 sm:gap-4">
+                            {/* Right side */}
 
-    <div className="hidden sm:block h-7 w-px bg-slate-200" />
+                            <div className="flex items-center gap-2 sm:gap-4">
+
+                                <div className="hidden sm:block h-7 w-px bg-slate-200" />
 
 
-    {/* Profile */}
+                                {/* Profile */}
 
-    <div className="relative">
+                                <div className="relative">
 
-        <button
-            onClick={() => {
-                setProfileMenu(!profileMenu);
-                setEditName(false)
-            }}
-            className="
+                                    <button
+                                        onClick={() => {
+                                            setProfileMenu(!profileMenu);
+                                            setEditName(false)
+                                        }}
+                                        className="
                 flex
                 items-center
                 gap-2.5
@@ -471,55 +518,55 @@ const Dashboard = () => {
                 hover:bg-slate-50
                 transition
             "
-        >
+                                    >
 
-            <div className="relative">
+                                        <div className="relative">
 
-                <div className="w-9 h-9 rounded-full bg-purple-100 flex items-center justify-center">
+                                            <div className="w-9 h-9 rounded-full bg-purple-100 flex items-center justify-center">
 
-                    <User
-                        size={18}
-                        className="text-purple-600"
-                    />
+                                                <User
+                                                    size={18}
+                                                    className="text-purple-600"
+                                                />
 
-                </div>
-
-
-            </div>
+                                            </div>
 
 
-            <div className="hidden md:block">
-
-                <p className="text-sm font-semibold text-slate-900">
-                    {profile?.Name || "User"}
-                </p>
-
-                <p className="text-xs text-slate-500">
-                    {profile?.Email || "Loading..."}
-                </p>
-
-            </div>
+                                        </div>
 
 
-            <ChevronDown
-                size={16}
-                className={`
+                                        <div className="hidden md:block">
+
+                                            <p className="text-sm font-semibold text-slate-900">
+                                                {profile?.Name || "User"}
+                                            </p>
+
+                                            <p className="text-xs text-slate-500">
+                                                {profile?.Email || "Loading..."}
+                                            </p>
+
+                                        </div>
+
+
+                                        <ChevronDown
+                                            size={16}
+                                            className={`
                     hidden md:block
                     text-slate-400
                     transition-transform
                     ${profileMenu ? "rotate-180" : ""}
                 `}
-            />
+                                        />
 
-        </button>
+                                    </button>
 
 
-        {/* Profile Dropdown */}
+                                    {/* Profile Dropdown */}
 
-        {profileMenu && (
+                                    {profileMenu && (
 
-            <div
-                className="
+                                        <div
+                                            className="
                     absolute
                     right-0
                     top-14
@@ -532,36 +579,36 @@ const Dashboard = () => {
                     overflow-hidden
                     z-50
                 "
-            >
+                                        >
 
-                {/* Profile header */}
+                                            {/* Profile header */}
 
-                <div className="px-4 py-3 border-b border-slate-100">
+                                            <div className="px-4 py-3 border-b border-slate-100">
 
-                    <p className="text-sm font-semibold text-slate-900">
-                        {profile?.Name || "User"}
-                    </p>
+                                                <p className="text-sm font-semibold text-slate-900">
+                                                    {profile?.Name || "User"}
+                                                </p>
 
-                    <p className="text-xs text-slate-500 mt-0.5 truncate">
-                        {profile?.Email || "Loading..."}
-                    </p>
+                                                <p className="text-xs text-slate-500 mt-0.5 truncate">
+                                                    {profile?.Email || "Loading..."}
+                                                </p>
 
-                </div>
+                                            </div>
 
 
-                {/* Edit Name */}
+                                            {/* Edit Name */}
 
-      
-{/* Edit Name */}
 
-{!editName ? (
+                                            {/* Edit Name */}
 
-    <button
-        onClick={() => {
-            setName(profile?.Name || "");
-            setEditName(true);
-        }}
-        className="
+                                            {!editName ? (
+
+                                                <button
+                                                    onClick={() => {
+                                                        setName(profile?.Name || "");
+                                                        setEditName(true);
+                                                    }}
+                                                    className="
             w-full
             flex
             items-center
@@ -573,33 +620,33 @@ const Dashboard = () => {
             hover:bg-slate-50
             transition
         "
-    >
+                                                >
 
-        <Pencil
-            size={17}
-            className="text-slate-500"
-        />
+                                                    <Pencil
+                                                        size={17}
+                                                        className="text-slate-500"
+                                                    />
 
-        <span>
-            Edit name
-        </span>
+                                                    <span>
+                                                        Edit name
+                                                    </span>
 
-    </button>
+                                                </button>
 
-) : (
+                                            ) : (
 
-    <div className="px-4 py-4">
+                                                <div className="px-4 py-4">
 
-        <p className="text-sm font-semibold text-slate-900 mb-2">
-            Edit your name
-        </p>
+                                                    <p className="text-sm font-semibold text-slate-900 mb-2">
+                                                        Edit your name
+                                                    </p>
 
-        <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            autoFocus
-            className="
+                                                    <input
+                                                        type="text"
+                                                        value={name}
+                                                        onChange={(e) => setName(e.target.value)}
+                                                        autoFocus
+                                                        className="
                 w-full
                 px-3
                 py-2
@@ -612,16 +659,16 @@ const Dashboard = () => {
                 focus:ring-2
                 focus:ring-purple-50
             "
-        />
+                                                    />
 
-        <div className="flex justify-end gap-2 mt-3">
+                                                    <div className="flex justify-end gap-2 mt-3">
 
-            <button
-                onClick={() => {
-                    setEditName(false);
-                    setName(profile?.Name || "");
-                }}
-                className="
+                                                        <button
+                                                            onClick={() => {
+                                                                setEditName(false);
+                                                                setName(profile?.Name || "");
+                                                            }}
+                                                            className="
                     px-3
                     py-2
                     text-sm
@@ -630,14 +677,14 @@ const Dashboard = () => {
                     hover:bg-slate-100
                     rounded-lg
                 "
-            >
-                Cancel
-            </button>
+                                                        >
+                                                            Cancel
+                                                        </button>
 
-            <button
-                onClick={handleUpdateProfile}
-                disabled={isUpdating}
-                className="
+                                                        <button
+                                                            onClick={handleUpdateProfile}
+                                                            disabled={isUpdating}
+                                                            className="
                     px-3
                     py-2
                     text-sm
@@ -648,23 +695,23 @@ const Dashboard = () => {
                     disabled:bg-purple-300
                     rounded-lg
                 "
-            >
-                {isUpdating ? "Saving..." : "Save"}
-            </button>
+                                                        >
+                                                            {isUpdating ? "Saving..." : "Save"}
+                                                        </button>
 
-        </div>
+                                                    </div>
 
-    </div>
+                                                </div>
 
-)}
-                {/* Change Password */}
+                                            )}
+                                            {/* Change Password */}
 
-                <button
-                    onClick={() => {
-                        setProfileMenu(false);
-                        navigate("/change-password")
-                    }}
-                    className="
+                                            <button
+                                                onClick={() => {
+                                                    setProfileMenu(false);
+                                                    navigate("/change-password")
+                                                }}
+                                                className="
                         w-full
                         flex
                         items-center
@@ -676,27 +723,27 @@ const Dashboard = () => {
                         hover:bg-slate-50
                         transition
                     "
-                >
+                                            >
 
-                    <KeyRound
-                        size={17}
-                        className="text-slate-500"
-                    />
+                                                <KeyRound
+                                                    size={17}
+                                                    className="text-slate-500"
+                                                />
 
-                    <span>
-                        Change password
-                    </span>
+                                                <span>
+                                                    Change password
+                                                </span>
 
-                </button>
+                                            </button>
 
 
-                {/* Logout */}
+                                            {/* Logout */}
 
-                <div className="border-t border-slate-100">
+                                            <div className="border-t border-slate-100">
 
-                    <button
-                        onClick={handleLogout}
-                        className="
+                                                <button
+                                                    onClick={handleLogout}
+                                                    className="
                             w-full
                             flex
                             items-center
@@ -708,28 +755,28 @@ const Dashboard = () => {
                             hover:bg-red-50
                             transition
                         "
-                    >
+                                                >
 
-                        <LogOut size={17} />
+                                                    <LogOut size={17} />
 
-                        <span>
-                            Logout
-                        </span>
+                                                    <span>
+                                                        Logout
+                                                    </span>
 
-                    </button>
+                                                </button>
 
-                </div>
+                                            </div>
 
-            </div>
+                                        </div>
 
-        )}
+                                    )}
 
-    </div>
+                                </div>
 
-</div>
+                            </div>
 
 
-                            
+
 
                         </div>
 
@@ -773,7 +820,7 @@ const Dashboard = () => {
 
                     {/* ================= STATS ================= */}
 
-                    <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-7">
+                    <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-7">
 
 
                         {/* Total Links */}
@@ -869,7 +916,25 @@ const Dashboard = () => {
 
                         </div>
 
-
+                        {/* Unique Clicks */}
+                        <div className="bg-white border border-slate-200 rounded-2xl p-5 hover:shadow-sm transition">
+                            <div className="flex items-start justify-between">
+                                <div>
+                                    <p className="text-sm font-medium text-slate-500">
+                                        Unique Clicks
+                                    </p>
+                                    <h2 className="mt-2 text-3xl font-bold text-slate-900">
+                                        {analytics?.totalUniqueClicks ?? 0}
+                                    </h2>
+                                </div>
+                                <div className="w-11 h-11 rounded-xl bg-indigo-50 flex items-center justify-center">
+                                    <User size={21} className="text-indigo-600" />
+                                </div>
+                            </div>
+                            <div className="mt-4 text-xs font-medium text-slate-500">
+                                Distinct visitors across links
+                            </div>
+                        </div>
                         {/* Active */}
 
                         <div className="bg-white border border-slate-200 rounded-2xl p-5 hover:shadow-sm transition">
@@ -910,105 +975,133 @@ const Dashboard = () => {
 
                     {/* ================= CREATE URL ================= */}
 
+                    {/* ================= CREATE URL ================= */}
+
                     <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 mb-7">
 
                         <div className="flex items-start gap-3 mb-5">
 
                             <div className="w-10 h-10 shrink-0 rounded-xl bg-purple-50 flex items-center justify-center">
-
-                                <Link2
-                                    size={20}
-                                    className="text-purple-600"
-                                />
-
+                                <Link2 size={20} className="text-purple-600" />
                             </div>
 
                             <div>
-
                                 <h2 className="font-semibold text-slate-900">
                                     Shorten a URL
                                 </h2>
-
                                 <p className="text-sm text-slate-500 mt-0.5">
                                     Create a short, shareable link in seconds.
                                 </p>
-
                             </div>
 
                         </div>
 
+                        <div className="space-y-3.5">
 
-                        <div className="flex flex-col sm:flex-row gap-3">
+                            {/* Row 1: URL input + Shorten button */}
+                            <div className="flex flex-col sm:flex-row gap-3">
 
-                            <div className="relative flex-1">
+                                <div className="relative flex-1">
+                                    <LinkIcon
+                                        size={18}
+                                        className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+                                    />
+                                    <input
+                                        type="url"
+                                        value={url}
+                                        onChange={(e) => setUrl(e.target.value)}
+                                        onKeyDown={(e) => e.key === "Enter" && handleShortenUrl()}
+                                        placeholder="Paste your long URL here..."
+                                        required
+                                        maxLength={2048}
+                                        className="
+                        w-full
+                        pl-11
+                        pr-4
+                        py-3
+                        border border-slate-200
+                        rounded-xl
+                        outline-none
+                        text-sm
+                        text-slate-900
+                        placeholder:text-slate-400
+                        bg-slate-50
+                        focus:bg-white
+                        focus:border-purple-500
+                        focus:ring-4
+                        focus:ring-purple-50
+                        transition
+                    "
+                                    />
+                                </div>
 
-                                <LinkIcon
-                                    size={18}
+                                <button
+                                    type="button"
+                                    onClick={handleShortenUrl}
+                                    disabled={isLoading}
                                     className="
-                                    absolute
-                                    left-4
-                                    top-1/2
-                                    -translate-y-1/2
-                                    text-slate-400
-                                "
-                                />
-
-                                <input
-                                    type="url"
-                                    value={url}
-                                    onChange={(e) => setUrl(e.target.value)}
-                                    placeholder="Paste your long URL here..."
-                                    required
-                                    maxLength={2048}
-                                    className="
-        w-full
-        pl-11
-        pr-4
-        py-3
-        border border-slate-200
-        rounded-xl
-        outline-none
-        text-sm
-        text-slate-900
-        placeholder:text-slate-400
-        bg-slate-50
-        focus:bg-white
-        focus:border-purple-500
-        focus:ring-4
-        focus:ring-purple-50
-        transition
-    "
-                                />
+                    flex
+                    items-center
+                    justify-center
+                    gap-2
+                    px-6
+                    py-3
+                    bg-purple-600
+                    hover:bg-purple-700
+                    disabled:bg-purple-300
+                    disabled:cursor-not-allowed
+                    text-white
+                    text-sm
+                    font-semibold
+                    rounded-xl
+                    transition
+                    shadow-sm
+                    whitespace-nowrap
+                "
+                                >
+                                    <Link2 size={17} />
+                                    {isLoading ? "Shortening..." : "Shorten URL"}
+                                </button>
 
                             </div>
-                            <button
-                                onClick={handleShortenUrl}
-                                disabled={isLoading}
-                                className="
-        flex
-        items-center
-        justify-center
-        gap-2
-        px-6
-        py-3
-        bg-purple-600
-        hover:bg-purple-700
-        disabled:bg-purple-300
-        disabled:cursor-not-allowed
-        text-white
-        text-sm
-        font-semibold
-        rounded-xl
-        transition
-        shadow-sm
-        whitespace-nowrap
-    "
-                            >
-                                <Link2 size={17} />
-                                {isLoading ? "Shortening..." : "Shorten URL"}
-                            </button>
+
+                            {/* Row 2: Custom alias label + input directly below on both mobile & desktop */}
+                            <div className="flex flex-col gap-1.5 max-w-md">
+                                <label
+                                    htmlFor="customAlias"
+                                    className="text-xs font-medium text-slate-600"
+                                >
+                                    Custom alias <span className="text-slate-400 font-normal">(optional)</span>
+                                </label>
+
+                                <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl overflow-hidden focus-within:bg-white focus-within:border-purple-500 focus-within:ring-4 focus-within:ring-purple-50 transition">
+                                    <span className="pl-3 pr-2 py-2.5 text-xs font-medium text-slate-400 bg-slate-100/80 border-r border-slate-200 select-none shrink-0">
+                                        shortex.vercel.app/
+                                    </span>
+                                    <input
+                                        id="customAlias"
+                                        type="text"
+                                        value={customCode}
+                                        onChange={(e) => setCustomCode(e.target.value)}
+                                        onKeyDown={(e) => e.key === "Enter" && handleShortenUrl()}
+                                        placeholder="my-launch"
+                                        maxLength={30}
+                                        className="
+                        w-full
+                        px-3
+                        py-2.5
+                        bg-transparent
+                        outline-none
+                        text-sm
+                        text-slate-900
+                        placeholder:text-slate-400
+                    "
+                                    />
+                                </div>
+                            </div>
 
                         </div>
+
                         {shortenedUrl && (
                             <div className="mt-5">
 
@@ -1028,123 +1121,187 @@ const Dashboard = () => {
                                         >
                                             {shortenedUrl}
                                         </a>
-
-                                        <button
-                                            onClick={() => {
-                                                navigator.clipboard.writeText(shortenedUrl);
-                                                toast.success("Copied!");
-                                            }}
-                                            className="
-                        shrink-0
-                        p-2
-                        text-purple-600
-                        hover:bg-purple-100
-                        rounded-lg
-                        transition
-                    "
-                                            title="Copy URL"
-                                        >
-                                            <Copy size={17} />
-                                        </button>
-
+                                        <div className="flex md:gap-5 gap-2">
+                                            <button
+                                                onClick={() => {
+                                                    navigator.clipboard.writeText(shortenedUrl);
+                                                    toast.success("Copied!");
+                                                }}
+                                                className="
+                            shrink-0
+                            p-2
+                            text-purple-600
+                            hover:bg-purple-100
+                            rounded-lg
+                            transition
+                        "
+                                                title="Copy URL"
+                                            >
+                                                <Copy size={17} />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const code = shortenedUrl.split("/").filter(Boolean).pop() || "shortex";
+                                                    setQrLink({ shortUrl: shortenedUrl, shortCode: code });
+                                                }}
+                                                className="
+                            inline-flex
+                            items-center
+                            gap-1.5
+                            px-2.5
+                            py-1.5
+                            text-xs
+                            font-semibold
+                            text-purple-700
+                            bg-white
+                            hover:bg-purple-100
+                            border
+                            border-purple-200
+                            rounded-lg
+                            transition
+                        "
+                                                title="Show QR Code"
+                                            >
+                                                <QrCode size={15} />
+                                                <span>QR</span>
+                                            </button></div>
                                     </div>
 
                                 </div>
 
                             </div>
                         )}
-                    </section>
 
+                    </section>
 
                     {/* ================= ANALYTICS + RECENT LINKS ================= */}
 
                     <section className="grid grid-cols-1 lg:grid-cols-5 gap-7 mb-7">
 
 
-                        {/* Analytics */}
 
+                        {/* Analytics */}
                         <div className="lg:col-span-3 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6">
 
-                            <div className="flex items-center justify-between mb-6">
+                            <div className="flex items-center justify-between gap-3 mb-6">
 
                                 <div className="flex items-center gap-3">
 
                                     <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center">
-
-                                        <BarChart3
-                                            size={20}
-                                            className="text-blue-600"
-                                        />
-
+                                        <BarChart3 size={20} className="text-blue-600" />
                                     </div>
 
                                     <div>
-
                                         <h2 className="font-semibold text-slate-900">
                                             Click Analytics
                                         </h2>
 
                                         <p className="text-xs text-slate-500 mt-0.5">
-                                            Last 7 days
+                                            {analyticsRange === "30d" ? "Last 30 days" : "Last 7 days"}
                                         </p>
-
                                     </div>
 
                                 </div>
 
-                                <span className="text-sm font-semibold text-slate-900">
-                                    {analytics?.totalClicks}
-                                </span>
+                                <div className="flex items-center gap-3">
 
-                            </div>
-
-
-                            {/* Simple graph */}
-
-                            <div className="h-52 flex items-end gap-2 sm:gap-4 border-b border-slate-100 px-2">
-
-                                {weeklyAnalytics.map((day, index) => (
-
-                                    <div
-                                        key={index}
-                                        className="flex-1 flex flex-col justify-end h-full"
-                                    >
-
-                                        <div
-                                            title={`${day.clicks} clicks`}
-                                            style={{
-                                                height: `${weeklyAnalytics.length > 0
-                                                    ? (day.clicks / Math.max(...weeklyAnalytics.map(d => d.clicks), 1)) * 100
-                                                    : 0
-                                                    }%`
-                                            }}
-                                            className="
-        w-full
-        max-w-10
-        mx-auto
-        bg-purple-100
-        hover:bg-purple-500
-        rounded-t-lg
-        transition
-    "
-                                        />
-
+                                    <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs font-semibold">
+                                        <button
+                                            type="button"
+                                            onClick={() => setAnalyticsRange("7d")}
+                                            className={`px-2.5 py-1 rounded-md transition ${analyticsRange === "7d"
+                                                ? "bg-white text-slate-900 shadow-xs"
+                                                : "text-slate-500 hover:text-slate-800"
+                                                }`}
+                                        >
+                                            7D
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setAnalyticsRange("30d")}
+                                            className={`px-2.5 py-1 rounded-md transition ${analyticsRange === "30d"
+                                                ? "bg-white text-slate-900 shadow-xs"
+                                                : "text-slate-500 hover:text-slate-800"
+                                                }`}
+                                        >
+                                            30D
+                                        </button>
                                     </div>
 
-                                ))}
+                                    <span className="text-sm font-semibold text-slate-900">
+                                        {analyticsRange === "30d"
+                                            ? (analytics?.last30DaysClicks ?? 0)
+                                            : (analytics?.last7DaysClicks ?? analytics?.totalClicks ?? 0)}
+                                    </span>
+
+                                </div>
 
                             </div>
 
+                            {/* Bar graph with click count above each bar */}
+                            <div className="h-52 flex items-end gap-1.5 sm:gap-3 border-b border-slate-100 px-2">
 
+                                {weeklyAnalytics.map((day, index) => {
+                                    const maxDayClicks = Math.max(
+                                        ...weeklyAnalytics.map((d) => d.clicks),
+                                        1
+                                    );
+                                    const heightPercent =
+                                        weeklyAnalytics.length > 0
+                                            ? (day.clicks / maxDayClicks) * 100
+                                            : 0;
+
+                                    return (
+                                        <div
+                                            key={index}
+                                            className="flex-1 flex flex-col items-center justify-end h-full min-w-0"
+                                        >
+
+                                            <span className="text-[11px] font-semibold text-slate-600 mb-1 leading-none">
+                                                {day.clicks > 0 ? day.clicks : ""}
+                                            </span>
+
+                                            <div
+                                                title={`${day.label}: ${day.clicks} clicks`}
+                                                style={{
+                                                    height: `${heightPercent}%`
+                                                }}
+                                                className={`
+                            w-full
+                            ${analyticsRange === "30d" ? "max-w-4" : "max-w-10"}
+                            mx-auto
+                            bg-purple-500
+                            hover:bg-purple-600
+                            rounded-t-md
+                            transition-all
+                            ${day.clicks === 0 ? "min-h-[2px] opacity-40" : ""}
+                        `}
+                                            />
+
+                                        </div>
+                                    );
+                                })}
+
+                            </div>
+
+                            {/* X-axis labels */}
                             <div className="flex justify-between mt-3 px-1 text-xs text-slate-400">
-                                {weeklyAnalytics.map((day, index) => (
-                                    <span key={index}>{day.label}</span>
-                                ))}
+                                {weeklyAnalytics.map((day, index) => {
+                                    const showLabel =
+                                        analyticsRange === "7d" ||
+                                        index % 5 === 0 ||
+                                        index === weeklyAnalytics.length - 1;
+
+                                    return (
+                                        <span key={index} className="truncate">
+                                            {showLabel ? day.label : ""}
+                                        </span>
+                                    );
+                                })}
                             </div>
 
                         </div>
-
-
                         {/* Quick overview */}
 
                         <div className="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6">
@@ -1177,7 +1334,7 @@ const Dashboard = () => {
                             <div className="space-y-5">
 
                                 {topLinks.map((link) => {
-
+                                    const topLinkUrl = `${"https://shortex.vercel.app"}/${link.shortCode}`;
                                     const percentage =
                                         (link.clicks / maxClicks) * 100;
 
@@ -1187,12 +1344,12 @@ const Dashboard = () => {
                                             <div className="flex justify-between mb-2">
 
                                                 <a
-                                                    href={`https://shortex.vercel.app/${link.shortCode}`}
+                                                    href={topLinkUrl}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
                                                     className="text-sm font-semibold text-purple-600 truncate max-w-[75%]"
                                                 >
-                                                    {`https://shortex.vercel.app/${link.shortCode}`}
+                                                    {topLinkUrl}
                                                 </a>
                                                 <span className="text-sm font-semibold text-slate-900">
                                                     {link.clicks}
@@ -1316,7 +1473,9 @@ const Dashboard = () => {
                                         <th className="text-left px-6 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
                                             Clicks
                                         </th>
-
+                                        <th className="text-left px-6 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                                            Unique clicks
+                                        </th>
                                         <th className="text-left px-6 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
                                             Status
                                         </th>
@@ -1359,9 +1518,17 @@ const Dashboard = () => {
                                                                 navigator.clipboard.writeText(shortUrl);
                                                                 toast.success("Copied!");
                                                             }}
-                                                            className="p-1 text-slate-400 hover:text-slate-700 rounded transition"
+                                                            className="p-1 text- hover:text-slate-700 rounded transition"
                                                         >
                                                             <Copy size={15} />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setQrLink({ shortUrl, shortCode: link.shortCode })}
+                                                            className="p-1 text-black hover:text-purple-600 rounded transition"
+                                                            title="Show QR Code"
+                                                        >
+                                                            <QrCode size={15} />
                                                         </button>
 
                                                     </div>
@@ -1387,7 +1554,13 @@ const Dashboard = () => {
                                                     </span>
 
                                                 </td>
+                                                {/* Unique Clicks */}
+                                                <td className="px-6 py-4">
+                                                    <span className="text-sm font-medium text-slate-700">
+                                                        {link.uniqueClicks ?? 0}
+                                                    </span>
 
+                                                </td>
 
                                                 {/* Status */}
                                                 <td className="px-6 py-4">
@@ -1471,46 +1644,46 @@ const Dashboard = () => {
 
                         <div className="md:hidden divide-y divide-slate-100">
 
-    {filteredDetails.slice(0, details.length).map((link) => {
+                            {filteredDetails.slice(0, details.length).map((link) => {
 
-        const shortUrl = `https://shortex.vercel.app/${link.shortCode}`;
+                                const shortUrl = `https://shortex.vercel.app/${link.shortCode}`;
 
-        return (
-            <div
-                key={link.shortCode}
-                className="p-5"
-            >
+                                return (
+                                    <div
+                                        key={link.shortCode}
+                                        className="p-5"
+                                    >
 
-                {/* Top section */}
-                <div className="flex items-start justify-between gap-3">
+                                        {/* Top section */}
+                                        <div className="flex items-start justify-between gap-3">
 
-                    {/* Link information */}
-                    <div className="min-w-0 flex-1">
+                                            {/* Link information */}
+                                            <div className="min-w-0 flex-1">
 
-                        <div className="flex items-center gap-2">
+                                                <div className="flex items-center gap-2">
 
-                            <a
-                                href={shortUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="
+                                                    <a
+                                                        href={shortUrl}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="
                                     text-sm
                                     font-semibold
                                     text-purple-600
                                     hover:text-purple-700
                                     truncate
                                 "
-                            >
-                                {shortUrl}
-                            </a>
+                                                    >
+                                                        {shortUrl}
+                                                    </a>
 
-                            {/* Copy */}
-                            <button
-                                onClick={() => {
-                                    navigator.clipboard.writeText(shortUrl);
-                                    toast.success("Copied!");
-                                }}
-                                className="
+                                                    {/* Copy */}
+                                                    <button
+                                                        onClick={() => {
+                                                            navigator.clipboard.writeText(shortUrl);
+                                                            toast.success("Copied!");
+                                                        }}
+                                                        className="
                                     shrink-0
                                     p-1
                                     text-slate-400
@@ -1518,29 +1691,36 @@ const Dashboard = () => {
                                     rounded
                                     transition
                                 "
-                            >
-                                <Copy size={14} />
-                            </button>
+                                                    >
+                                                        <Copy size={14} />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setQrLink({ shortUrl, shortCode: link.shortCode })}
+                                                        className="p-1 text-black hover:text-purple-600 rounded transition"
+                                                        title="Show QR Code"
+                                                    >
+                                                        <QrCode size={15} />
+                                                    </button>
+                                                </div>
 
-                        </div>
-
-                        {/* Destination */}
-                        <p className="
+                                                {/* Destination */}
+                                                <p className="
                             text-xs
                             text-slate-500
                             truncate
                             mt-1
                         ">
-                            {link.originalUrl}
-                        </p>
+                                                    {link.originalUrl}
+                                                </p>
 
-                    </div>
+                                            </div>
 
-                </div>
+                                        </div>
 
 
-                {/* Bottom section */}
-                <div className="
+                                        {/* Bottom section */}
+                                        <div className="
                     flex
                     items-center
                     justify-between
@@ -1548,16 +1728,19 @@ const Dashboard = () => {
                     mt-4
                 ">
 
-                    <div className="flex items-center gap-4">
+                                            <div className="flex items-center gap-4">
 
-                        {/* Clicks */}
-                        <span className="text-xs text-slate-500">
-                            {link.clicks} clicks
-                        </span>
-
-                        {/* Status */}
-                        <span
-                            className={`
+                                                {/* Clicks */}
+                                                <span className="text-xs text-slate-500">
+                                                    {link.clicks} clicks
+                                                </span>
+                                                {/*Uniqueclicks */}
+                                                <span className="text-xs text-slate-500">
+                                                    {link.uniqueClicks ?? 0} unique click
+                                                </span>
+                                                {/* Status */}
+                                                <span
+                                                    className={`
                                 inline-flex
                                 items-center
                                 gap-1.5
@@ -1566,49 +1749,52 @@ const Dashboard = () => {
                                 text-xs
                                 font-semibold
                                 rounded-full
-                                ${
-                                    link.isActive
-                                        ? "bg-emerald-50 text-emerald-700"
-                                        : "bg-red-50 text-red-700"
-                                }
+                                ${link.isActive
+                                                            ? "bg-emerald-50 text-emerald-700"
+                                                            : "bg-red-50 text-red-700"
+                                                        }
                             `}
-                        >
+                                                >
 
-                            <span
-                                className={`
+
+
+
+
+
+                                                    <span
+                                                        className={`
                                     w-1.5
                                     h-1.5
                                     rounded-full
-                                    ${
-                                        link.isActive
-                                            ? "bg-emerald-500"
-                                            : "bg-red-500"
-                                    }
+                                    ${link.isActive
+                                                                ? "bg-emerald-500"
+                                                                : "bg-red-500"
+                                                            }
                                 `}
-                            />
+                                                    />
 
-                            {link.isActive
-                                ? "Active"
-                                : "Disabled"
-                            }
+                                                    {link.isActive
+                                                        ? "Active"
+                                                        : "Disabled"
+                                                    }
 
-                        </span>
+                                                </span>
 
-                    </div>
+                                            </div>
 
 
-                    {/* Actions */}
-                    <div className="flex items-center gap-2">
+                                            {/* Actions */}
+                                            <div className="flex items-center gap-2">
 
-                        {/* Enable / Disable */}
-                        <button
-                            onClick={() =>
-                                handleToggleStatus(
-                                    link._id,
-                                    link.isActive
-                                )
-                            }
-                            className={`
+                                                {/* Enable / Disable */}
+                                                <button
+                                                    onClick={() =>
+                                                        handleToggleStatus(
+                                                            link._id,
+                                                            link.isActive
+                                                        )
+                                                    }
+                                                    className={`
                                 relative
                                 inline-flex
                                 h-6
@@ -1616,21 +1802,20 @@ const Dashboard = () => {
                                 items-center
                                 rounded-full
                                 transition-colors
-                                ${
-                                    link.isActive
-                                        ? "bg-purple-600"
-                                        : "bg-slate-300"
-                                }
+                                ${link.isActive
+                                                            ? "bg-purple-600"
+                                                            : "bg-slate-300"
+                                                        }
                             `}
-                            title={
-                                link.isActive
-                                    ? "Disable link"
-                                    : "Enable link"
-                            }
-                        >
+                                                    title={
+                                                        link.isActive
+                                                            ? "Disable link"
+                                                            : "Enable link"
+                                                    }
+                                                >
 
-                            <span
-                                className={`
+                                                    <span
+                                                        className={`
                                     inline-block
                                     h-4
                                     w-4
@@ -1639,49 +1824,113 @@ const Dashboard = () => {
                                     bg-white
                                     shadow-sm
                                     transition-transform
-                                    ${
-                                        link.isActive
-                                            ? "translate-x-6"
-                                            : "translate-x-1"
-                                    }
+                                    ${link.isActive
+                                                                ? "translate-x-6"
+                                                                : "translate-x-1"
+                                                            }
                                 `}
-                            />
+                                                    />
 
-                        </button>
+                                                </button>
 
 
-                        {/* Delete */}
-                        <button
-                            onClick={() =>
-                                handleDeleteUrl(link._id)
-                            }
-                            className="
+                                                {/* Delete */}
+                                                <button
+                                                    onClick={() =>
+                                                        handleDeleteUrl(link._id)
+                                                    }
+                                                    className="
                                 p-2
                                 text-red-600
                                 hover:bg-red-50
                                 rounded-lg
                                 transition
                             "
-                            title="Delete link"
-                        >
-                            <Trash2 size={17} />
-                        </button>
+                                                    title="Delete link"
+                                                >
+                                                    <Trash2 size={17} />
+                                                </button>
 
-                    </div>
+                                            </div>
 
-                </div>
+                                        </div>
 
-            </div>
-        );
+                                    </div>
+                                );
 
-    })}
+                            })}
 
-</div>
+                        </div>
 
                     </section>
 
                 </main>
+                {qrLink && (
+                    <div
+                        className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+                        onClick={() => setQrLink(null)}
+                    >
+                        <div
+                            className="bg-white border border-slate-200 rounded-2xl p-6 max-w-sm w-full shadow-xl"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <div className="flex items-center justify-between mb-4">
+                                <h3 className="font-semibold text-slate-900">QR Code</h3>
+                                <button
+                                    type="button"
+                                    onClick={() => setQrLink(null)}
+                                    className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+                                >
+                                    <X size={18} />
+                                </button>
+                            </div>
 
+                            <div className="flex flex-col items-center bg-slate-50 border border-slate-200 rounded-xl p-5">
+                                <QRCodeSVG
+                                    id="shortex-qr-svg"
+                                    value={qrLink.shortUrl}
+                                    size={192}
+                                    level="M"
+                                />
+                                <p className="mt-3 text-xs font-semibold text-purple-600 break-all text-center">
+                                    {qrLink.shortUrl}
+                                </p>
+                            </div>
+
+                            <div className="mt-4 flex justify-end gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const svg = document.getElementById("shortex-qr-svg");
+                                        if (!svg) return;
+                                        const serializer = new XMLSerializer();
+                                        const svgStr = serializer.serializeToString(svg);
+                                        const img = new Image();
+                                        img.onload = () => {
+                                            const canvas = document.createElement("canvas");
+                                            canvas.width = 512;
+                                            canvas.height = 512;
+                                            const ctx = canvas.getContext("2d");
+                                            ctx.fillStyle = "#ffffff";
+                                            ctx.fillRect(0, 0, canvas.width, canvas.height);
+                                            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                                            const link = document.createElement("a");
+                                            link.download = `${qrLink.shortCode}-qr.png`;
+                                            link.href = canvas.toDataURL("image/png");
+                                            link.click();
+                                        };
+                                        img.src =
+                                            "data:image/svg+xml;base64," +
+                                            btoa(unescape(encodeURIComponent(svgStr)));
+                                    }}
+                                    className="px-4 py-2 text-sm font-semibold text-white bg-purple-600 hover:bg-purple-700 rounded-xl transition"
+                                >
+                                    Download PNG
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
             </div>
         </>
     );

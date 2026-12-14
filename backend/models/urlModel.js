@@ -29,6 +29,17 @@ const urlSchema = new mongoose.Schema({
         default: 0
     },
 
+    uniqueClicks: {
+        type: Number,
+        default: 0
+    },
+
+    uniqueVisitors: {
+        type: [String],
+        default: [],
+        select: false
+    },
+
     clickHistory: [{
         clickedAt: {
             type: Date,

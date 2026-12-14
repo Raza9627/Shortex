@@ -1,4 +1,5 @@
 import express from "express"
+import { createUrlLimiter } from "../middleware/rateLimitMiddleware.js";
 import {
     getAnalytics,
     getAllUrls,
@@ -14,7 +15,7 @@ import { redirectUrl } from "../controllers/shortUrl.js";
 const router=express.Router();
 
 router.get("/", authMiddleware, getAllUrls);
-router.post("/", authMiddleware, createUrl);
+router.post("/", authMiddleware,createUrlLimiter, createUrl);
 router.get("/analytics",authMiddleware,getAnalytics)
 router.get("/analytics/weekly", authMiddleware, getWeeklyAnalytics);
 router.get("/analytics/details", authMiddleware, getAnalyticsDetails);

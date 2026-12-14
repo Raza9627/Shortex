@@ -1,5 +1,21 @@
 import Url from "../models/urlModel.js";
 
+const RESERVED_SLUGS = new Set([
+    "api",
+    "login",
+    "register",
+    "logout",
+    "dashboard",
+    "forgot-password",
+    "reset-password",
+    "change-password",
+    "blog",
+    "privacy",
+    "terms"
+]);
+
+const CUSTOM_CODE_REGEX = /^[a-zA-Z0-9_-]{3,30}$/;
+
 function generateShortCode() {
     const characters =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -40,7 +56,7 @@ export async function getAllUrls(req, res) {
 
 export async function createUrl(req, res) {
     try {
-        const { originalUrl, expiresAt } = req.body;
+        const { originalUrl, expiresAt, customCode } = req.body;
         const userId = req.userId;
 
         if (!originalUrl) {
@@ -72,20 +88,60 @@ export async function createUrl(req, res) {
 
         let newUrl;
 
-        while (!newUrl) {
-            const shortCode = generateShortCode();
+        if (customCode !== undefined && customCode !== null && String(customCode).trim() !== "") {
+            const cleanedCode = String(customCode).trim();
+
+            if (!CUSTOM_CODE_REGEX.test(cleanedCode)) {
+                return res.status(400).json({
+                    message: "Custom alias must be 3-30 characters (letters, numbers, -, _ only)"
+                });
+            }
+
+            if (RESERVED_SLUGS.has(cleanedCode.toLowerCase())) {
+                return res.status(400).json({
+                    message: "This alias is reserved and cannot be used"
+                });
+            }
+
+            const existing = await Url.findOne({ shortCode: cleanedCode });
+            if (existing) {
+                return res.status(409).json({
+                    message: "That custom alias is already in use"
+                });
+            }
 
             try {
                 newUrl = await Url.create({
                     originalUrl,
-                    shortCode,
+                    shortCode: cleanedCode,
                     user: userId,
                     isActive: true,
                     expiresAt
                 });
             } catch (error) {
-                if (error.code !== 11000) {
-                    throw error;
+                if (error.code === 11000) {
+                    return res.status(409).json({
+                        message: "That custom alias is already in use"
+                    });
+                }
+                throw error;
+            }
+        } else {
+            while (!newUrl) {
+                const shortCode = generateShortCode();
+
+                try {
+                    newUrl = await Url.create({
+                        originalUrl,
+                        shortCode,
+                        user: userId,
+                        isActive: true,
+                        expiresAt
+                    });
+                } catch (error) {
+                    if (error.code !== 11000) {
+                        throw error;
+                    }
                 }
             }
         }
@@ -230,7 +286,10 @@ export async function getAnalytics(req, res) {
             (total, url) => total + url.clicks,
             0
         );
-
+        const totalUniqueClicks = urls.reduce(
+            (total, url) => total + (url.uniqueClicks || 0),
+            0
+        );
         // -------------------------
         // Time calculations
         // -------------------------
@@ -358,6 +417,7 @@ export async function getAnalytics(req, res) {
             activeUrls,
             disabledUrls,
             totalClicks,
+            totalUniqueClicks,
             todayClicks,
             yesterdayClicks,
             last7DaysClicks,
@@ -365,7 +425,6 @@ export async function getAnalytics(req, res) {
             thisMonthUrls,
             lastMonthUrls
         });
-
     } catch (error) {
         console.log("error is", error);
 
@@ -379,7 +438,7 @@ export async function getAnalyticsDetails(req, res) {
         const urls = await Url.find({
             user: req.userId
         }).select(
-            "_id shortCode originalUrl clicks isActive clickHistory"
+            "_id shortCode originalUrl clicks uniqueClicks isActive clickHistory"
         );
 
         const details = urls.map(url => {
@@ -388,6 +447,7 @@ export async function getAnalyticsDetails(req, res) {
                 shortCode: url.shortCode,
                 originalUrl: url.originalUrl,
                 clicks: url.clicks,
+                uniqueClicks: url.uniqueClicks || 0,
                 isActive: url.isActive,
                 clickHistory: url.clickHistory
             };
@@ -404,78 +464,64 @@ export async function getAnalyticsDetails(req, res) {
     }
 }
 //get weekly anlytics
+// Get daily click analytics for 7d (default) or 30d
 export async function getWeeklyAnalytics(req, res) {
     try {
+        const range = req.query.range === "30d" ? 30 : 7;
 
         const urls = await Url.find({
             user: req.userId
         });
 
         const now = new Date();
-
-        // Start of today
         const startOfToday = new Date(now);
         startOfToday.setHours(0, 0, 0, 0);
 
-        // Create last 7 days
         const days = [];
 
-        for (let i = 6; i >= 0; i--) {
-
+        for (let i = range - 1; i >= 0; i--) {
             const date = new Date(startOfToday);
-
-            date.setDate(
-                date.getDate() - i
-            );
+            date.setDate(date.getDate() - i);
 
             days.push({
-                date: date,
-                label: date.toLocaleDateString("en-US", {
-                    weekday: "short"
-                }),
+                date,
+                label:
+                    range === 30
+                        ? date.toLocaleDateString("en-US", {
+                              month: "short",
+                              day: "numeric"
+                          })
+                        : date.toLocaleDateString("en-US", {
+                              weekday: "short"
+                          }),
                 clicks: 0
             });
         }
 
-        // Count clicks for each day
         urls.forEach(url => {
-
             (url.clickHistory || []).forEach(click => {
-
                 const clickDate = new Date(click.clickedAt);
 
                 days.forEach(day => {
-
                     const startOfDay = new Date(day.date);
-
                     const endOfDay = new Date(day.date);
+                    endOfDay.setDate(endOfDay.getDate() + 1);
 
-                    endOfDay.setDate(
-                        endOfDay.getDate() + 1
-                    );
-
-                    if (
-                        clickDate >= startOfDay &&
-                        clickDate < endOfDay
-                    ) {
+                    if (clickDate >= startOfDay && clickDate < endOfDay) {
                         day.clicks++;
                     }
-
                 });
-
             });
-
         });
 
         return res.status(200).json({
+            range: `${range}d`,
             days: days.map(day => ({
                 label: day.label,
                 clicks: day.clicks
             }))
         });
-
     } catch (error) {
-
         console.log("error is", error);
 
         return res.status(500).json({

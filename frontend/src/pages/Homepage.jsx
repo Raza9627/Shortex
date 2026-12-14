@@ -76,12 +76,6 @@ const features = [
         description:
             "Authentication and protected routes keep your links and account secure.",
     },
-    {
-        icon: QrCode,
-        title: "QR Code Ready",
-        description:
-            "Turn your shortened URLs into QR codes for easy sharing anywhere.",
-    },
 ];
 
 
