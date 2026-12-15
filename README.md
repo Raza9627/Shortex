@@ -8,11 +8,9 @@
 
 ## ✨ Overview
 
-Shortex is a production-style URL shortener that allows users to transform long URLs into short, shareable links and manage them from a personal dashboard.
+Shortex is a full-stack URL shortener that allows users to transform long URLs into clean, shareable links and manage them from a personal dashboard.
 
-Unlike a basic URL shortener, Shortex includes **user authentication, link ownership, link activation/deactivation, expiration, click tracking, analytics, password recovery, and a responsive interface**.
-
-The project was built from the ground up to understand how a real-world full-stack application is structured, authenticated, deployed, and connected to a database.
+Unlike a basic URL shortener, Shortex includes **custom aliases, downloadable QR codes, user authentication, link ownership, link activation/deactivation, expiration, total and unique visitor click tracking, interactive 7D/30D analytics, API rate limiting, security headers, password recovery, and a responsive interface**.
 
 ---
 
@@ -20,61 +18,40 @@ The project was built from the ground up to understand how a real-world full-sta
 
 ### 🔗 URL Management
 
-* Generate unique 6-character short codes
-* Convert long URLs into short links
-* Redirect users to the original URL
-* Validate submitted URLs
-* Support both `HTTP` and `HTTPS`
-* Prevent expired links from being accessed
-* Enable and disable links
-* Delete links
-* Copy short URLs directly from the dashboard
-* Associate every URL with its authenticated owner
+- Generate unique 6-character short codes or create **custom aliases** (`3–30` alphanumeric, `-`, `_` characters) with reserved-route protection and collision checks (`409 Conflict`)
+- Convert long URLs into short links and redirect users to the original URL (with SPA fallback handoff to the backend redirect handler)
+- Validate submitted URLs (`HTTP` and `HTTPS` only)
+- Prevent expired or disabled links from being accessed
+- Enable, disable, search/filter, and delete links from the dashboard
+- Copy short URLs with one click or generate & download **QR codes** as PNG images (`<shortCode>-qr.png`)
+- Associate every URL with its authenticated owner
 
 ### 📊 Analytics
 
-* Total URLs
-* Active URLs
-* Disabled URLs
-* Total clicks
-* Today's clicks
-* Yesterday's clicks
-* Last 7 days' clicks
-* Last 30 days' clicks
-* This month's URLs
-* Last month's URLs
-* Last month's clicks
-* Per-link click history
-* Weekly click analytics
-
+- Total URLs, active URLs, and disabled URLs
+- Total clicks and **unique clicks** (hashed visitor deduplication)
+- Today's clicks and yesterday's clicks
+- Last 7 days' clicks and last 30 days' clicks
+- This month's URLs, last month's URLs, and monthly growth metrics
+- Per-link click history and top-performing links breakdown
+- Interactive **7D / 30D** click bar chart with automatic background & focus refresh
+  
 ### 🔐 Authentication & Security
 
-* User registration
-* Secure password hashing with bcrypt
-* JWT-based authentication
-* Protected API routes
-* User-specific URL access
-* Profile management
-* Password change
-* Forgot-password flow
-* Secure password reset tokens
-* Reset-token expiration
-* Password reuse prevention
-* Logout functionality
+- User registration and login with `bcryptjs` password hashing
+- JWT-based authentication and protected API routes
+- User-specific URL isolation and profile management
+- Password change with password-reuse prevention
+- Forgot-password flow with cryptographically generated, SHA-256 hashed reset tokens expiring after **15 minutes**
+- Security headers via `helmet`, request rate limiting via `express-rate-limit`, `trust proxy` support, and restricted CORS origins
+- Logout functionality
 
 ### 📱 User Experience
 
-* Responsive dashboard
-* Mobile-friendly URL management
-* Toast notifications
-* Loading states
-* Password visibility controls
-* Clean modern UI
-* Responsive navigation
-* Dedicated blog page
-* Terms & Privacy pages
-* Custom favicon
-
+- Responsive dashboard across desktop and mobile devices
+- Instant QR modal and PNG export from both newly created links and the Recent Links table
+- Toast notifications, loading states, and password visibility controls
+- Dedicated blog page, terms & privacy pages, and custom favicon
 ---
 
 ## 🛠️ Tech Stack
@@ -91,15 +68,17 @@ The project was built from the ground up to understand how a real-world full-sta
 
 ### Backend
 
-* **Node.js**
-* **Express.js**
-* **MongoDB**
-* **Mongoose**
-* **JWT**
-* **bcryptjs**
-* **Nodemailer**
-* **Crypto**
-* **CORS**
+- **Node.js**
+- **Express.js**
+- **MongoDB**
+- **Mongoose**
+- **JWT**
+- **bcryptjs**
+- **Helmet**
+- **express-rate-limit**
+- **Nodemailer**
+- **Crypto**
+- **CORS**
 
 ### Deployment
 
@@ -246,22 +225,20 @@ This allows URL operations and profile operations to be scoped to the currently 
 ## 🔗 URL Creation Flow
 
 ```text
-User submits long URL
+User submits long URL (+ optional custom alias)
         │
         ▼
-Validate URL
+Validate URL & expiration
         │
         ▼
-Generate random short code
-        │
-        ▼
-Check unique short code
+Validate custom alias format, reserved slugs & uniqueness
+(or generate unique 6-character short code)
         │
         ▼
 Save URL + user ID
         │
         ▼
-Return short URL
+Return short URL (with copy & QR code options)
 ```
 
 Example:
@@ -292,13 +269,13 @@ Short URL
 Find URL by shortCode
     │
     ▼
-Check active status
+Check active status & expiration
     │
     ▼
-Check expiration
+Increment total clicks
     │
     ▼
-Increment clicks
+Compute salted visitor hash & update unique clicks
     │
     ▼
 Store click timestamp
@@ -502,7 +479,7 @@ GET /:shortCode
 Example:
 
 ```text
-GET /aB92xK
+GET /my-launch
 ```
 
 ---
@@ -524,6 +501,9 @@ Building Shortex helped me understand how different parts of a full-stack applic
 * Error handling
 * Password reset security
 * Email integration
+* Hardening APIs with helmet, express-rate-limit, trust proxy, and restricted CORS
+* Salted SHA-256 visitor hashing for unique click deduplication
+* Custom alias validation, reserved slug checks, and collision handling
 
 ### Frontend
 
@@ -535,6 +515,7 @@ Building Shortex helped me understand how different parts of a full-stack applic
 * Loading and error states
 * Responsive UI design
 * Dashboard data management
+* Generating and exporting QR codes as PNGs via qrcode.react and HTML5 Canvas
 
 ### Full-Stack
 
@@ -546,6 +527,7 @@ Building Shortex helped me understand how different parts of a full-stack applic
 * Production deployment
 * Debugging production API issues
 * Deploying a monorepo
+* Resolving cross-domain redirect routing and CORS issues in production
 
 ---
 
@@ -561,6 +543,8 @@ Shortex includes several security-oriented practices:
 * User-owned URLs are queried using both URL ID and authenticated user ID.
 * Sensitive environment variables are excluded through `.gitignore`.
 * Only HTTP and HTTPS URLs are accepted.
+* HTTP security headers (helmet), API rate limiting (express-rate-limit), trust proxy, and restricted CORS origins protect endpoints against abuse.
+* Custom aliases are validated against reserved application routes and duplicate collisions.
 
 ---
 
@@ -568,14 +552,8 @@ Shortex includes several security-oriented practices:
 
 Possible future improvements include:
 
-* [ ] Rate limiting
-* [ ] Custom aliases
-* [ ] QR code generation
-* [ ] Advanced click analytics
-* [ ] Device/browser analytics
 * [ ] Geographic analytics
 * [ ] Link preview
-* [ ] API documentation with Swagger/OpenAPI
 * [ ] Redis caching
 * [ ] Background jobs
 * [ ] Automated testing
@@ -584,20 +562,6 @@ Possible future improvements include:
 
 ---
 
-## 📸 Screenshots
-
-> Add screenshots of the landing page, authentication pages, and dashboard here.
-
-Example:
-
-```text
-Landing Page
-Authentication
-Dashboard
-Analytics
-```
-
----
 
 ## 🤝 Contributing
 
